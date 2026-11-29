@@ -5,3 +5,7 @@ allowBuilds:
   esbuild: true
 overrides:
   esbuild: ">=0.28.1"
+minimumReleaseAgeExclude:
+  # Our own scope installs as soon as it publishes: only our gated, provenance-signed
+  # release workflow publishes it.
+  - '@tangle-network/*'
