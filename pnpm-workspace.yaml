@@ -4,6 +4,7 @@ packages:
 allowBuilds:
   esbuild: true
 overrides:
+  re2js@>=2.2.0 <2.8.7: 2.8.7
   esbuild: ">=0.28.1"
 minimumReleaseAgeExclude:
   # Our own scope installs as soon as it publishes: only our gated, provenance-signed
