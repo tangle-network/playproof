@@ -99,35 +99,34 @@ jobs:
 
   publish-npm:
     needs: [require-green-ci, verify]
-    runs-on: [self-hosted, ci-release]
+    # npm Trusted Publishing rejects self-hosted runners, so only this job
+    # runs on a GitHub-hosted one. No npm token is used; npm exchanges the
+    # job's OIDC identity for a publish credential and attaches provenance.
+    runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
-      contents: write
+      contents: read
       id-token: write
     env:
       EXPECTED_NAME: '@tangle-network/playproof'
       EXPECTED_VERSION: ${{ needs.verify.outputs.version }}
       EXPECTED_SHA256: ${{ needs.verify.outputs.sha256 }}
-      RELEASE_TAG: ${{ needs.verify.outputs.tag }}
-      # npm provenance and npm Trusted Publishing both reject a self-hosted
-      # runner ("Unsupported GitHub Actions runner environment"), and this
-      # organization has no GitHub-hosted runners, so publication uses the
-      # organization NPM_TOKEN and ships no sigstore attestation. The release
-      # evidence is the verify job, the SHA-256 receipt, and the tag identity.
-      NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
-      GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
         with:
           node-version: 24.18.0
           registry-url: https://registry.npmjs.org
+      # Trusted Publishing needs npm 11.5.1 or newer.
+      - name: Install current npm
+        run: |
+          npm install -g npm@latest
+          node -e 'const [a,b,c]=process.argv[1].split(".").map(Number); if (a<11 || (a===11 && (b<5 || (b===5 && c<1)))) { console.error("npm "+process.argv[1]+" is older than 11.5.1"); process.exit(1) }' "$(npm --version)"
       - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
         with:
           name: playproof-package
           path: ${{ runner.temp }}/playproof-package
       - name: Verify and publish the exact archive
         run: |
-          test "$(npm --version)" = "11.16.0"
           mapfile -t packages < <(find "$RUNNER_TEMP/playproof-package" -maxdepth 1 -type f -name '*.tgz' -print)
           test "${#packages[@]}" -eq 1
           package="${packages[0]}"
@@ -144,8 +143,24 @@ jobs:
             || node -e 'process.exit(Object.values(JSON.parse(process.argv[1])).includes(process.argv[2]) ? 0 : 1)' "$tags" "$version"; then
             echo "$name@$version already published; skipping"
           else
-            npm publish "$package" --access public
+            npm publish "$package" --access public --provenance
           fi
+
+  github-release:
+    needs: [publish-npm, verify]
+    runs-on: [self-hosted, ci-release]
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    env:
+      EXPECTED_VERSION: ${{ needs.verify.outputs.version }}
+      RELEASE_TAG: ${{ needs.verify.outputs.tag }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
+        with:
+          name: playproof-package
+          path: ${{ runner.temp }}/playproof-package
       # The self-hosted pool has no GitHub CLI, so the release is created
       # through the REST API with the job token.
       - name: Create immutable GitHub release
